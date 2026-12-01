@@ -618,10 +618,22 @@ export default function CuentasObrasSociales({ onVolver, usuario, onAbrirFicha }
 
   // Handler para registrar cobro / liquidación de Obra Social
   const guardarCobroOS = async (e) => {
-    e.preventDefault();
+    if (e && typeof e.preventDefault === 'function') e.preventDefault();
+    if (guardandoCobro) return;
+
     const montoNum = parsearMoneda(formCobro.monto);
     if (!montoNum || montoNum <= 0) {
       alert('Por favor, ingresá un importe real cobrado válido y mayor a 0.');
+      return;
+    }
+
+    if (!formCobro.fecha) {
+      alert('Por favor, indicá la fecha de cobro / depósito.');
+      return;
+    }
+
+    if (acuerdoAFacturarCobrar && !(formCobro.nroFactura || '').trim()) {
+      alert('Por favor, indicá el N° de Factura / Período a emitir.');
       return;
     }
 
@@ -702,6 +714,35 @@ export default function CuentasObrasSociales({ onVolver, usuario, onAbrirFicha }
           }
         }
       }
+    }
+
+    // Confirmación final explícita antes de liquidar (evita cobros accidentales)
+    const formaPagoResumen = (formCobro.formaPago === 'TRANSFERENCIA BANCARIA' || formCobro.formaPago === 'DEPOSITO')
+      ? `${formCobro.formaPago} (${formCobro.banco || 'GALICIA'})`
+      : formCobro.formaPago;
+
+    const detalleDistribucion = (!distribuirAPrestadores || prestadoresAcreditar.length === 0)
+      ? '  • Sin distribución a prestadores'
+      : prestadoresAcreditar
+          .map(p => `  • ${p.nombre_prestador}: $${(importesFinales[p.id_prestador] || 0).toLocaleString('es-AR', { minimumFractionDigits: 2 })}`)
+          .join('\n');
+
+    const textoConfirmacion =
+      `¿Confirmás registrar esta cobranza de Obra Social?\n\n` +
+      `• Obra Social: ${osNombre}\n` +
+      (facturaSeleccionada ? `• Factura: ${facturaSeleccionada.concepto?.split(' - ')[0] || ('#' + facturaSeleccionada.id_movimiento)}\n` : '') +
+      `• Fecha de Cobro: ${formCobro.fecha}\n` +
+      `• Importe Real Cobrado: $${montoNum.toLocaleString('es-AR', { minimumFractionDigits: 2 })}\n` +
+      (retencionNum > 0
+        ? `• Retención (${impuestoFinal}): $${retencionNum.toLocaleString('es-AR', { minimumFractionDigits: 2 })}\n` +
+          `• Total Cancela O.S.: $${totalCancelacionOS.toLocaleString('es-AR', { minimumFractionDigits: 2 })}\n`
+        : '') +
+      `• Forma de Pago: ${formaPagoResumen}\n` +
+      (formCobro.nroComprobante ? `• N° Comprobante: ${formCobro.nroComprobante}\n` : '') +
+      `• Distribución a Prestadores:\n${detalleDistribucion}`;
+
+    if (!window.confirm(textoConfirmacion)) {
+      return;
     }
 
     try {
@@ -2723,7 +2764,14 @@ export default function CuentasObrasSociales({ onVolver, usuario, onAbrirFicha }
               </button>
             </div>
 
-            <form onSubmit={guardarCobroOS}>
+            <form
+              onSubmit={(e) => e.preventDefault()}
+              onKeyDown={(e) => {
+                if (e.key === 'Enter' && e.target.tagName !== 'TEXTAREA') {
+                  e.preventDefault();
+                }
+              }}
+            >
               {acuerdoAFacturarCobrar && (
                 <div style={{ background: '#fef3c7', border: '1px solid #fde047', borderRadius: '8px', padding: '12px 16px', marginBottom: '16px' }}>
                   <div style={{ fontWeight: 'bold', fontSize: '14px', color: '#92400e', display: 'flex', alignItems: 'center', gap: '6px' }}>
@@ -2961,7 +3009,7 @@ export default function CuentasObrasSociales({ onVolver, usuario, onAbrirFicha }
                             cursor: 'pointer'
                           }}
                         >
-                          ⚡ Cargar diferencia ($$${diffFac.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) como Retención
+                          ⚡ Cargar diferencia (${diffFac.toLocaleString('es-AR', { minimumFractionDigits: 2 })}) como Retención
                         </button>
                       )}
                     </div>
@@ -3385,7 +3433,8 @@ export default function CuentasObrasSociales({ onVolver, usuario, onAbrirFicha }
                   Cancelar
                 </button>
                 <button
-                  type="submit"
+                  type="button"
+                  onClick={guardarCobroOS}
                   disabled={guardandoCobro}
                   style={{
                     padding: '9px 20px',
