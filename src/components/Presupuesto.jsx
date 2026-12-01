@@ -44,9 +44,31 @@ const limpiarTelefono = (tel) => {
   return limpio;
 };
 
+const DIAS_GRILLA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+const FILAS_GRILLA = 4;
+const HORARIOS_SUGERIDOS = [
+  '09:00', '09:45', '10:30', '11:15', '12:00', '12:45',
+  '14:00', '14:45', '15:30', '16:15', '17:00', '17:45', '18:30', '19:15', '20:00'
+];
+
+const crearGrillaVacia = (numero) => ({
+  titulo: `Opción ${numero}`,
+  filas: Array.from({ length: FILAS_GRILLA }, () =>
+    Array.from({ length: DIAS_GRILLA.length }, () => ({ hora: '', profesional: '' }))
+  )
+});
+
+const esModalidadTratamiento = (texto) =>
+  (texto || '')
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .includes('tratamiento');
+
 export default function Presupuesto({ onVolver }) {
   const [listaPacientes, setListaPacientes] = useState([])
   const [cargandoPacientes, setCargandoPacientes] = useState(false)
+  const [listaProfesionales, setListaProfesionales] = useState([])
 
   // Estados del Formulario
   const [fechaPresupuesto, setFechaPresupuesto] = useState(
@@ -56,6 +78,12 @@ export default function Presupuesto({ onVolver }) {
   const [dniPaciente, setDniPaciente] = useState('');
   const [modalidadPresupuesto, setModalidadPresupuesto] = useState('');
   const [horariosPresupuesto, setHorariosPresupuesto] = useState('');
+  const [cantidadOpcionesGrilla, setCantidadOpcionesGrilla] = useState(0); // 0 = sin grilla, 1, 2 o 3 opciones
+  const [grillasOpciones, setGrillasOpciones] = useState(() => [
+    crearGrillaVacia(1),
+    crearGrillaVacia(2),
+    crearGrillaVacia(3)
+  ]);
   const [valorPresupuesto, setValorPresupuesto] = useState('');
   const [vencimientoPresupuesto, setVencimientoPresupuesto] = useState('Del 1 al 10 de cada mes');
   const [conceptoPago1, setConceptoPago1] = useState('Obra Social (Subsidio de Salud)');
@@ -72,26 +100,83 @@ export default function Presupuesto({ onVolver }) {
   const [creadoDocId, setCreadoDocId] = useState(null);
   const [telefonoPaciente, setTelefonoPaciente] = useState('');
 
-  // Cargar lista de pacientes por si se desea autocompletar uno existente
+  // Cargar lista de pacientes y profesionales para autocompletar
   useEffect(() => {
-    async function cargarPacientes() {
+    async function cargarDatosIniciales() {
       setCargandoPacientes(true)
       try {
-        const { data, error } = await supabase
-          .from('pacientes_motor')
-          .select('id_paciente, nombre_apellido, dni, tel_padres, tel_alternativo')
-          .order('nombre_apellido', { ascending: true })
+        const [{ data, error }, { data: usersData }, { data: prestData }] = await Promise.all([
+          supabase
+            .from('pacientes_motor')
+            .select('id_paciente, nombre_apellido, dni, tel_padres, tel_alternativo')
+            .order('nombre_apellido', { ascending: true }),
+          supabase
+            .from('users')
+            .select('nombre')
+            .order('nombre', { ascending: true }),
+          supabase
+            .from('prestadores_motor')
+            .select('nombre_prestador')
+            .order('nombre_prestador', { ascending: true })
+        ]);
 
         if (error) throw error
         if (data) setListaPacientes(data)
+
+        const profSet = new Set();
+        (usersData || []).forEach(u => {
+          const limpio = (u.nombre || '').replace(/\s*\(POR SESION\)\s*/i, '').trim();
+          if (limpio && limpio.toUpperCase() !== 'MARCO DOMINGUEZ') profSet.add(limpio);
+        });
+        (prestData || []).forEach(p => {
+          const limpio = (p.nombre_prestador || '').trim();
+          if (limpio) profSet.add(limpio);
+        });
+        setListaProfesionales(Array.from(profSet).sort((a, b) => a.localeCompare(b)));
       } catch (err) {
-        console.error("Error al cargar pacientes para presupuesto:", err)
+        console.error("Error al cargar datos para presupuesto:", err)
       } finally {
         setCargandoPacientes(false)
       }
     }
-    cargarPacientes()
+    cargarDatosIniciales()
   }, [])
+
+  const handleModalidadChange = (valor) => {
+    setModalidadPresupuesto(valor);
+    if (esModalidadTratamiento(valor) && cantidadOpcionesGrilla === 0) {
+      setCantidadOpcionesGrilla(1);
+    }
+  };
+
+  const handleCeldaGrillaChange = (opcionIdx, filaIdx, diaIdx, campo, valor) => {
+    setGrillasOpciones(prev =>
+      prev.map((opt, oI) => {
+        if (oI !== opcionIdx) return opt;
+        return {
+          ...opt,
+          filas: opt.filas.map((fila, fI) => {
+            if (fI !== filaIdx) return fila;
+            return fila.map((celda, dI) =>
+              dI === diaIdx ? { ...celda, [campo]: valor } : celda
+            );
+          })
+        };
+      })
+    );
+  };
+
+  const handleTituloGrillaChange = (opcionIdx, nuevoTitulo) => {
+    setGrillasOpciones(prev =>
+      prev.map((opt, oI) => (oI === opcionIdx ? { ...opt, titulo: nuevoTitulo } : opt))
+    );
+  };
+
+  const handleLimpiarGrilla = (opcionIdx) => {
+    setGrillasOpciones(prev =>
+      prev.map((opt, oI) => (oI === opcionIdx ? crearGrillaVacia(opcionIdx + 1) : opt))
+    );
+  };
 
   const handleSeleccionarPacienteExistente = (e) => {
     const pId = e.target.value;
@@ -178,6 +263,9 @@ export default function Presupuesto({ onVolver }) {
         dni: dniPaciente,
         modalidad: modalidadPresupuesto,
         horarios: horariosPresupuesto,
+        grillasHorarios: cantidadOpcionesGrilla > 0
+          ? grillasOpciones.slice(0, cantidadOpcionesGrilla)
+          : [],
         total: valorPresupuesto,
         vencimiento: vencimientoPresupuesto,
         incluirFirma: incluirFirma,
@@ -260,9 +348,15 @@ export default function Presupuesto({ onVolver }) {
             width: 100% !important;
             background: #ffffff !important;
             color: #000000 !important;
-            padding: 40px !important;
+            padding: 25px 30px !important;
             box-shadow: none !important;
             border: none !important;
+            -webkit-print-color-adjust: exact !important;
+            print-color-adjust: exact !important;
+          }
+          .presupuesto-grilla-bloque {
+            page-break-inside: avoid !important;
+            break-inside: avoid !important;
           }
           /* Ocultar botones de navegación y configuración durante impresión */
           .no-print {
@@ -287,7 +381,7 @@ export default function Presupuesto({ onVolver }) {
         </button>
       </div>
 
-      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(350px, 1fr))', gap: '30px', alignItems: 'start', marginBottom: '40px' }}>
+      <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(420px, 1fr))', gap: '28px', alignItems: 'start', marginBottom: '40px' }}>
         
         {/* Formulario de Configuración (Izquierda) */}
         <div className="no-print" style={{ background: '#f8fafc', padding: '25px', borderRadius: '14px', border: '1px solid #e2e8f0', display: 'flex', flexDirection: 'column', gap: '15px' }}>
@@ -344,26 +438,39 @@ export default function Presupuesto({ onVolver }) {
             <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#475569' }}>Modalidad del Tratamiento:</label>
             <input 
               type="text" 
-              placeholder="Ej: Taller de Estimulación / Módulo Integral" 
+              placeholder="Ej: Tratamiento / Taller de Estimulación / Módulo Integral" 
               value={modalidadPresupuesto} 
-              onChange={(e) => setModalidadPresupuesto(e.target.value)}
+              onChange={(e) => handleModalidadChange(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
             />
             <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '4px' }}>
-              {['Taller', 'Módulo Integral', 'Módulo de Tratamiento', 'Tratamiento Neurocognitivo'].map(m => (
-                <button
-                  key={m}
-                  onClick={() => setModalidadPresupuesto(m)}
-                  style={{ fontSize: '11px', padding: '3px 8px', borderRadius: '12px', background: '#dbeafe', border: 'none', color: '#1e40af', cursor: 'pointer' }}
-                >
-                  {m}
-                </button>
-              ))}
+              {['Tratamiento', 'Módulo de Tratamiento', 'Tratamiento Neurocognitivo', 'Módulo Integral', 'Taller'].map(m => {
+                const activo = modalidadPresupuesto.trim().toLowerCase() === m.toLowerCase();
+                return (
+                  <button
+                    key={m}
+                    type="button"
+                    onClick={() => handleModalidadChange(m)}
+                    style={{
+                      fontSize: '11px',
+                      padding: '4px 9px',
+                      borderRadius: '12px',
+                      background: activo ? '#1d4ed8' : '#dbeafe',
+                      border: 'none',
+                      color: activo ? '#ffffff' : '#1e40af',
+                      fontWeight: activo ? 'bold' : '600',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {m}
+                  </button>
+                );
+              })}
             </div>
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
-            <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#475569' }}>Horarios / Frecuencia:</label>
+            <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#475569' }}>Horarios / Frecuencia (Texto libre opcional):</label>
             <input 
               type="text" 
               placeholder="Ej: Lunes y Miércoles 16:00 hs / 2 sesiones semanales" 
@@ -371,6 +478,198 @@ export default function Presupuesto({ onVolver }) {
               onChange={(e) => setHorariosPresupuesto(e.target.value)}
               style={{ padding: '8px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '14px' }}
             />
+          </div>
+
+          {/* Selector y Grillas de Horarios y Profesionales (Lunes a Viernes, 4 filas por opción) */}
+          <div style={{
+            background: (esModalidadTratamiento(modalidadPresupuesto) || cantidadOpcionesGrilla > 0) ? '#eff6ff' : '#f1f5f9',
+            border: (esModalidadTratamiento(modalidadPresupuesto) || cantidadOpcionesGrilla > 0) ? '1.5px solid #93c5fd' : '1px solid #cbd5e1',
+            borderRadius: '10px',
+            padding: '12px',
+            display: 'flex',
+            flexDirection: 'column',
+            gap: '10px'
+          }}>
+            <div style={{ display: 'flex', flexDirection: 'column', gap: '6px' }}>
+              <label style={{ fontSize: '12px', fontWeight: 'bold', color: '#1e3a8a', display: 'flex', alignItems: 'center', gap: '6px' }}>
+                📅 Grillas de Horarios y Profesionales (Lun a Vie)
+              </label>
+              <span style={{ fontSize: '11px', color: '#475569' }}>
+                Seleccioná cuántas opciones querés ofrecer (cada grilla tiene 5 días y 4 filas):
+              </span>
+              <div style={{ display: 'flex', gap: '6px', flexWrap: 'wrap', marginTop: '2px' }}>
+                {[
+                  { val: 0, label: 'Sin grilla' },
+                  { val: 1, label: '1 Opción' },
+                  { val: 2, label: '2 Opciones' },
+                  { val: 3, label: '3 Opciones' }
+                ].map(item => {
+                  const sel = cantidadOpcionesGrilla === item.val;
+                  return (
+                    <button
+                      key={item.val}
+                      type="button"
+                      onClick={() => setCantidadOpcionesGrilla(item.val)}
+                      style={{
+                        flex: 1,
+                        minWidth: '72px',
+                        padding: '6px 8px',
+                        borderRadius: '8px',
+                        border: sel ? '1.5px solid #1d4ed8' : '1px solid #cbd5e1',
+                        background: sel ? '#1d4ed8' : '#ffffff',
+                        color: sel ? '#ffffff' : '#334155',
+                        fontSize: '12px',
+                        fontWeight: 'bold',
+                        cursor: 'pointer',
+                        transition: 'all 0.15s'
+                      }}
+                    >
+                      {item.label}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <datalist id="presupuesto-lista-horarios">
+              {HORARIOS_SUGERIDOS.map(h => <option key={h} value={h} />)}
+            </datalist>
+            <datalist id="presupuesto-lista-profesionales">
+              {listaProfesionales.map(prof => <option key={prof} value={prof} />)}
+            </datalist>
+
+            {cantidadOpcionesGrilla > 0 && (
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '4px' }}>
+                {grillasOpciones.slice(0, cantidadOpcionesGrilla).map((grilla, optIdx) => (
+                  <div
+                    key={optIdx}
+                    style={{
+                      background: '#ffffff',
+                      border: '1px solid #bfdbfe',
+                      borderRadius: '8px',
+                      padding: '10px',
+                      display: 'flex',
+                      flexDirection: 'column',
+                      gap: '8px'
+                    }}
+                  >
+                    <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '8px' }}>
+                      <input
+                        type="text"
+                        value={grilla.titulo}
+                        onChange={(e) => handleTituloGrillaChange(optIdx, e.target.value)}
+                        placeholder={`Opción ${optIdx + 1}`}
+                        style={{
+                          flex: 1,
+                          padding: '5px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #cbd5e1',
+                          fontSize: '12.5px',
+                          fontWeight: 'bold',
+                          color: '#1e3a8a',
+                          background: '#f8fafc'
+                        }}
+                      />
+                      <button
+                        type="button"
+                        onClick={() => handleLimpiarGrilla(optIdx)}
+                        title="Vaciar esta grilla"
+                        style={{
+                          padding: '5px 8px',
+                          borderRadius: '6px',
+                          border: '1px solid #fecaca',
+                          background: '#fef2f2',
+                          color: '#b91c1c',
+                          fontSize: '11px',
+                          fontWeight: 'bold',
+                          cursor: 'pointer',
+                          whiteSpace: 'nowrap'
+                        }}
+                      >
+                        🧹 Limpiar
+                      </button>
+                    </div>
+
+                    <div style={{ overflowX: 'auto' }}>
+                      <table style={{ width: '100%', minWidth: '470px', borderCollapse: 'collapse', tableLayout: 'fixed' }}>
+                        <thead>
+                          <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                            {DIAS_GRILLA.map(dia => (
+                              <th
+                                key={dia}
+                                style={{
+                                  padding: '5px 4px',
+                                  fontSize: '11px',
+                                  fontWeight: 'bold',
+                                  textAlign: 'center',
+                                  border: '1px solid #1e40af',
+                                  width: '20%'
+                                }}
+                              >
+                                {dia}
+                              </th>
+                            ))}
+                          </tr>
+                        </thead>
+                        <tbody>
+                          {grilla.filas.map((fila, filaIdx) => (
+                            <tr key={filaIdx} style={{ background: filaIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                              {fila.map((celda, diaIdx) => (
+                                <td
+                                  key={diaIdx}
+                                  style={{
+                                    border: '1px solid #cbd5e1',
+                                    padding: '4px',
+                                    verticalAlign: 'top'
+                                  }}
+                                >
+                                  <input
+                                    type="text"
+                                    list="presupuesto-lista-horarios"
+                                    placeholder="Hora"
+                                    value={celda.hora}
+                                    onChange={(e) => handleCeldaGrillaChange(optIdx, filaIdx, diaIdx, 'hora', e.target.value)}
+                                    style={{
+                                      width: '100%',
+                                      boxSizing: 'border-box',
+                                      padding: '3px 4px',
+                                      marginBottom: '3px',
+                                      border: '1px solid #e2e8f0',
+                                      borderRadius: '4px',
+                                      fontSize: '11px',
+                                      fontWeight: 'bold',
+                                      color: '#1e3a8a',
+                                      background: '#fff'
+                                    }}
+                                  />
+                                  <input
+                                    type="text"
+                                    list="presupuesto-lista-profesionales"
+                                    placeholder="Profesional"
+                                    value={celda.profesional}
+                                    onChange={(e) => handleCeldaGrillaChange(optIdx, filaIdx, diaIdx, 'profesional', e.target.value)}
+                                    style={{
+                                      width: '100%',
+                                      boxSizing: 'border-box',
+                                      padding: '3px 4px',
+                                      border: '1px solid #e2e8f0',
+                                      borderRadius: '4px',
+                                      fontSize: '10.5px',
+                                      color: '#334155',
+                                      background: '#fff'
+                                    }}
+                                  />
+                                </td>
+                              ))}
+                            </tr>
+                          ))}
+                        </tbody>
+                      </table>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            )}
           </div>
 
           <div style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
@@ -638,10 +937,99 @@ export default function Presupuesto({ onVolver }) {
                   <strong style={{ color: '#0f172a' }}>{modalidadPresupuesto || 'Sin completar'}</strong>
                 </div>
 
-                <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
-                  <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Horarios:</span>
-                  <strong style={{ color: '#0f172a' }}>{horariosPresupuesto || 'Sin completar'}</strong>
-                </div>
+                {(horariosPresupuesto || cantidadOpcionesGrilla === 0) && (
+                  <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Horarios:</span>
+                    <strong style={{ color: '#0f172a' }}>{horariosPresupuesto || 'Sin completar'}</strong>
+                  </div>
+                )}
+
+                {cantidadOpcionesGrilla > 0 && (
+                  <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '2px' }}>
+                    <span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '13px' }}>
+                      {cantidadOpcionesGrilla === 1
+                        ? 'Cronograma de Horarios y Profesionales:'
+                        : `Opciones de Horarios y Profesionales (${cantidadOpcionesGrilla} Propuestas):`}
+                    </span>
+
+                    {grillasOpciones.slice(0, cantidadOpcionesGrilla).map((grilla, optIdx) => (
+                      <div key={optIdx} className="presupuesto-grilla-bloque" style={{ display: 'flex', flexDirection: 'column', gap: '4px' }}>
+                        <div style={{
+                          background: '#eff6ff',
+                          border: '1px solid #bfdbfe',
+                          borderBottom: 'none',
+                          borderRadius: '6px 6px 0 0',
+                          padding: '4px 10px',
+                          fontSize: '11.5px',
+                          fontWeight: 'bold',
+                          color: '#1e3a8a',
+                          textTransform: 'uppercase',
+                          letterSpacing: '0.4px'
+                        }}>
+                          {grilla.titulo || `Opción ${optIdx + 1}`}
+                        </div>
+                        <div style={{ overflowX: 'auto' }}>
+                          <table style={{ width: '100%', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '11px' }}>
+                            <thead>
+                              <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                                {DIAS_GRILLA.map(dia => (
+                                  <th
+                                    key={dia}
+                                    style={{
+                                      padding: '5px 4px',
+                                      textAlign: 'center',
+                                      fontWeight: 'bold',
+                                      fontSize: '11px',
+                                      border: '1px solid #1e3a8a',
+                                      width: '20%'
+                                    }}
+                                  >
+                                    {dia}
+                                  </th>
+                                ))}
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {grilla.filas.map((fila, fIdx) => (
+                                <tr key={fIdx} style={{ background: fIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                  {fila.map((celda, dIdx) => (
+                                    <td
+                                      key={dIdx}
+                                      style={{
+                                        border: '1px solid #cbd5e1',
+                                        padding: '4px 5px',
+                                        textAlign: 'center',
+                                        verticalAlign: 'middle',
+                                        height: '28px'
+                                      }}
+                                    >
+                                      {celda.hora || celda.profesional ? (
+                                        <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', alignItems: 'center' }}>
+                                          {celda.hora && (
+                                            <span style={{ fontWeight: 'bold', color: '#1e3a8a', fontSize: '11px', lineHeight: '1.2' }}>
+                                              {celda.hora}
+                                            </span>
+                                          )}
+                                          {celda.profesional && (
+                                            <span style={{ color: '#334155', fontSize: '10px', lineHeight: '1.2', wordBreak: 'break-word' }}>
+                                              {celda.profesional}
+                                            </span>
+                                          )}
+                                        </div>
+                                      ) : (
+                                        <span style={{ color: 'transparent' }}>&nbsp;</span>
+                                      )}
+                                    </td>
+                                  ))}
+                                </tr>
+                              ))}
+                            </tbody>
+                          </table>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
 
                 <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
                   <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Valor de Cuota:</span>

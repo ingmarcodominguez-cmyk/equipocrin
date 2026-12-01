@@ -1,6 +1,8 @@
 import { useState, useEffect } from 'react';
 import { supabase } from '../lib/supabase';
 
+const DIAS_GRILLA = ['Lunes', 'Martes', 'Miércoles', 'Jueves', 'Viernes'];
+
 export default function PresupuestoPublico({ id }) {
   const [documento, setDocumento] = useState(null);
   const [cargando, setCargando] = useState(true);
@@ -9,6 +11,7 @@ export default function PresupuestoPublico({ id }) {
   const [motivoRechazo, setMotivoRechazo] = useState('');
   const [mostrarRechazoForm, setMostrarRechazoForm] = useState(false);
   const [procesandoAccion, setProcesandoAccion] = useState(false);
+  const [opcionElegida, setOpcionElegida] = useState('');
 
   useEffect(() => {
     async function fetchDocumento() {
@@ -49,7 +52,8 @@ export default function PresupuestoPublico({ id }) {
     try {
       let nuevoNombre = documento.nombre_archivo || '';
       nuevoNombre = nuevoNombre.replace('[PENDIENTE] ', '').replace('[RECHAZADO] ', '').replace('[ACEPTADO] ', '');
-      nuevoNombre = `[ACEPTADO] ${nuevoNombre}`;
+      const detalleOpcion = opcionElegida ? ` (Opción elegida: ${opcionElegida})` : '';
+      nuevoNombre = `[ACEPTADO] ${nuevoNombre}${detalleOpcion}`;
 
       const { error: updateError } = await supabase
         .from('documentos_pacientes')
@@ -282,10 +286,99 @@ export default function PresupuestoPublico({ id }) {
                     <strong style={{ color: '#0f172a' }}>{datosJSON.modalidad || 'Sin completar'}</strong>
                   </div>
 
-                  <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
-                    <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Horarios:</span>
-                    <strong style={{ color: '#0f172a' }}>{datosJSON.horarios || 'Sin completar'}</strong>
-                  </div>
+                  {(datosJSON.horarios || !Array.isArray(datosJSON.grillasHorarios) || datosJSON.grillasHorarios.length === 0) && (
+                    <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
+                      <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Horarios:</span>
+                      <strong style={{ color: '#0f172a' }}>{datosJSON.horarios || 'Sin completar'}</strong>
+                    </div>
+                  )}
+
+                  {Array.isArray(datosJSON.grillasHorarios) && datosJSON.grillasHorarios.length > 0 && (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: '12px', marginTop: '2px' }}>
+                      <span style={{ color: '#64748b', fontWeight: '600', display: 'block', fontSize: '13px' }}>
+                        {datosJSON.grillasHorarios.length === 1
+                          ? 'Cronograma de Horarios y Profesionales:'
+                          : `Opciones de Horarios y Profesionales (${datosJSON.grillasHorarios.length} Propuestas):`}
+                      </span>
+
+                      {datosJSON.grillasHorarios.map((grilla, optIdx) => (
+                        <div key={optIdx} style={{ display: 'flex', flexDirection: 'column', gap: '4px', pageBreakInside: 'avoid', breakInside: 'avoid' }}>
+                          <div style={{
+                            background: '#eff6ff',
+                            border: '1px solid #bfdbfe',
+                            borderBottom: 'none',
+                            borderRadius: '6px 6px 0 0',
+                            padding: '4px 10px',
+                            fontSize: '11.5px',
+                            fontWeight: 'bold',
+                            color: '#1e3a8a',
+                            textTransform: 'uppercase',
+                            letterSpacing: '0.4px'
+                          }}>
+                            {grilla.titulo || `Opción ${optIdx + 1}`}
+                          </div>
+                          <div style={{ overflowX: 'auto' }}>
+                            <table style={{ width: '100%', minWidth: '460px', borderCollapse: 'collapse', tableLayout: 'fixed', fontSize: '11px' }}>
+                              <thead>
+                                <tr style={{ background: '#1e3a8a', color: '#ffffff' }}>
+                                  {DIAS_GRILLA.map(dia => (
+                                    <th
+                                      key={dia}
+                                      style={{
+                                        padding: '5px 4px',
+                                        textAlign: 'center',
+                                        fontWeight: 'bold',
+                                        fontSize: '11px',
+                                        border: '1px solid #1e3a8a',
+                                        width: '20%'
+                                      }}
+                                    >
+                                      {dia}
+                                    </th>
+                                  ))}
+                                </tr>
+                              </thead>
+                              <tbody>
+                                {(grilla.filas || []).map((fila, fIdx) => (
+                                  <tr key={fIdx} style={{ background: fIdx % 2 === 0 ? '#ffffff' : '#f8fafc' }}>
+                                    {(fila || []).map((celda, dIdx) => (
+                                      <td
+                                        key={dIdx}
+                                        style={{
+                                          border: '1px solid #cbd5e1',
+                                          padding: '4px 5px',
+                                          textAlign: 'center',
+                                          verticalAlign: 'middle',
+                                          height: '28px'
+                                        }}
+                                      >
+                                        {celda?.hora || celda?.profesional ? (
+                                          <div style={{ display: 'flex', flexDirection: 'column', gap: '1px', alignItems: 'center' }}>
+                                            {celda.hora && (
+                                              <span style={{ fontWeight: 'bold', color: '#1e3a8a', fontSize: '11px', lineHeight: '1.2' }}>
+                                                {celda.hora}
+                                              </span>
+                                            )}
+                                            {celda.profesional && (
+                                              <span style={{ color: '#334155', fontSize: '10px', lineHeight: '1.2', wordBreak: 'break-word' }}>
+                                                {celda.profesional}
+                                              </span>
+                                            )}
+                                          </div>
+                                        ) : (
+                                          <span style={{ color: 'transparent' }}>&nbsp;</span>
+                                        )}
+                                      </td>
+                                    ))}
+                                  </tr>
+                                ))}
+                              </tbody>
+                            </table>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
 
                   <div style={{ borderBottom: '1px solid #f1f5f9', paddingBottom: '8px' }}>
                     <span style={{ color: '#64748b', fontWeight: '600', display: 'inline-block', width: '120px' }}>Valor de Cuota:</span>
@@ -376,6 +469,40 @@ export default function PresupuestoPublico({ id }) {
             </div>
           )}
         </div>
+
+        {/* Selector de opción preferida si hay más de una propuesta */}
+        {status === 'PENDIENTE' && !mostrarRechazoForm && isJSON && Array.isArray(datosJSON?.grillasHorarios) && datosJSON.grillasHorarios.length > 1 && (
+          <div style={{ background: '#eff6ff', border: '1px solid #bfdbfe', borderRadius: '12px', padding: '14px', display: 'flex', flexDirection: 'column', gap: '8px' }} className="no-print">
+            <span style={{ fontSize: '13px', fontWeight: 'bold', color: '#1e3a8a' }}>
+              📅 ¿Qué opción de horarios preferís? (Opcional):
+            </span>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '8px' }}>
+              {datosJSON.grillasHorarios.map((g, idx) => {
+                const label = g.titulo || `Opción ${idx + 1}`;
+                const sel = opcionElegida === label;
+                return (
+                  <button
+                    key={idx}
+                    type="button"
+                    onClick={() => setOpcionElegida(sel ? '' : label)}
+                    style={{
+                      padding: '8px 14px',
+                      borderRadius: '8px',
+                      border: sel ? '2px solid #1d4ed8' : '1px solid #93c5fd',
+                      background: sel ? '#1d4ed8' : '#ffffff',
+                      color: sel ? '#ffffff' : '#1e3a8a',
+                      fontWeight: 'bold',
+                      fontSize: '13px',
+                      cursor: 'pointer'
+                    }}
+                  >
+                    {sel ? '✓ ' : ''}{label}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
 
         {/* Acciones */}
         {status === 'PENDIENTE' && !mostrarRechazoForm && (
