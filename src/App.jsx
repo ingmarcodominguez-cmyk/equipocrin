@@ -1965,8 +1965,15 @@ function App() {
         )}
 
         {crinAccion === 'TAREAS_PENDIENTES' && (
-          <div style={{ width: '100%', maxWidth: '950px' }}>
-            <TareasPendientes onVolver={() => setCrinAccion(null)} />
+          <div style={{ width: '100%', maxWidth: '1050px' }}>
+            <TareasPendientes
+              onVolver={() => setCrinAccion(null)}
+              onAbrirFicha={(paciente) => {
+                setPacienteBuscado(paciente);
+                setOrigenFicha('TAREAS_PENDIENTES');
+                setCrinAccion('FICHA_PACIENTE');
+              }}
+            />
           </div>
         )}
 
@@ -2602,7 +2609,10 @@ function App() {
                 }}
               >
                 <div style={{ fontSize: '24px', marginBottom: '4px' }}>📋✔</div>
-                TAREAS PENDIENTES
+                OBSERVACIONES Y TAREAS
+                <div style={{ fontSize: '10px', color: '#7c3aed', fontWeight: '700', marginTop: '2px' }}>
+                  PENDIENTES (POR FECHA ↓)
+                </div>
               </button>
 
               {/* Button 10: ESTADO FINANCIERO */}

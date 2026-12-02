@@ -2,6 +2,7 @@ import { useState, useRef, useEffect } from 'react'
 import AgendaMensualPro from './AgendaMensualPro.jsx'
 import AgendaFija from './AgendaFija.jsx'
 import Tasks from './Tasks.jsx'
+import TareasPendientes from './TareasPendientes.jsx'
 import GestionPacientes from './GestionPacientes.jsx'
 import EstadosCuenta from './EstadosCuenta.jsx'
 import MovimientosPrestadores from './MovimientosPrestadores.jsx'
@@ -134,6 +135,9 @@ function Layout({ userData, logout, actualizarMoraYCuotas }) {
               <button onClick={() => setVista('agenda')} style={btnHubStyle}>📅 AGENDA MENSUAL</button>
             )}
             <button onClick={() => setVista('tareas')} style={btnHubStyle}>✅ TAREAS</button>
+            {tieneAccesoTotal && (
+              <button onClick={() => setVista('observaciones_pendientes')} style={{...btnHubStyle, borderColor: '#c084fc'}}>📋 OBSERVACIONES Y TAREAS PENDIENTES</button>
+            )}
             <button onClick={() => setVista('profesionales')} style={btnHubStyle}>⚙️ AGENDA FIJA</button>
             
             {tieneAccesoTotal && (
@@ -179,7 +183,7 @@ function Layout({ userData, logout, actualizarMoraYCuotas }) {
         </div>
       )}
 
-      {['agenda', 'tareas', 'profesionales', 'pacientes', 'estados', 'movimientos', 'documentos', 'asistencia_pacientes', 'mi_liquidacion'].includes(vista) && (
+      {['agenda', 'tareas', 'observaciones_pendientes', 'profesionales', 'pacientes', 'estados', 'movimientos', 'documentos', 'asistencia_pacientes', 'mi_liquidacion'].includes(vista) && (
         <div style={{ maxWidth: '1200px', margin: 'auto' }}>
           <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '12px' }}>
             <button onClick={() => setVista('hub')} style={btnVolverStyle}>← VOLVER AL MENÚ</button>
@@ -188,6 +192,7 @@ function Layout({ userData, logout, actualizarMoraYCuotas }) {
           <div style={{ backgroundColor: '#111', padding: 20, borderRadius: 15, marginTop: 10 }}>
             {vista === 'agenda' && <AgendaMensualPro userData={userData} />}
             {vista === 'tareas' && <Tasks userData={userData} playNotification={playNotification} />}
+            {vista === 'observaciones_pendientes' && <TareasPendientes onVolver={() => setVista('hub')} />}
             {vista === 'profesionales' && <AgendaFija userData={userData} />}
             {vista === 'pacientes' && <GestionPacientes />}
             {vista === 'estados' && (
