@@ -37,6 +37,58 @@ const formatearFechaDDMMAAAA = (fechaStr) => {
 
 const formatearFecha = formatearFechaDDMMAAAA;
 
+const calcularEdadPaciente = (fecha) => {
+  if (!fecha) return '';
+  const str = String(fecha).trim();
+  if (!str) return '';
+  let dia, mes, anio;
+  if (str.includes('/')) {
+    const partes = str.split('/');
+    if (partes.length === 3) {
+      if (partes[0].length === 4) {
+        anio = parseInt(partes[0], 10);
+        mes = parseInt(partes[1], 10) - 1;
+        dia = parseInt(partes[2], 10);
+      } else {
+        dia = parseInt(partes[0], 10);
+        mes = parseInt(partes[1], 10) - 1;
+        anio = parseInt(partes[2], 10);
+      }
+    }
+  } else if (str.includes('-')) {
+    const partes = str.split('-');
+    if (partes.length === 3) {
+      if (partes[0].length === 4) {
+        anio = parseInt(partes[0], 10);
+        mes = parseInt(partes[1], 10) - 1;
+        dia = parseInt(partes[2], 10);
+      } else {
+        dia = parseInt(partes[0], 10);
+        mes = parseInt(partes[1], 10) - 1;
+        anio = parseInt(partes[2], 10);
+      }
+    }
+  }
+  if (isNaN(dia) || isNaN(mes) || isNaN(anio) || anio === undefined) {
+    const d = new Date(str);
+    if (!isNaN(d.getTime())) {
+      dia = d.getDate();
+      mes = d.getMonth();
+      anio = d.getFullYear();
+    } else {
+      return '';
+    }
+  }
+  const anioCompleto = anio < 100 ? (anio > 30 ? 1900 + anio : 2000 + anio) : anio;
+  const hoy = new Date();
+  let edad = hoy.getFullYear() - anioCompleto;
+  const mesDiff = hoy.getMonth() - mes;
+  if (mesDiff < 0 || (mesDiff === 0 && hoy.getDate() < dia)) {
+    edad--;
+  }
+  return edad >= 0 ? String(edad) : '';
+};
+
 export default function FichaPaciente({ onVolver, usuario, pacientePreseleccionado }) {
   const [listaPacientes, setListaPacientes] = useState([]);
   const [busquedaPacienteSelect, setBusquedaPacienteSelect] = useState('');
@@ -64,6 +116,20 @@ export default function FichaPaciente({ onVolver, usuario, pacientePreselecciona
   const [mensaje, setMensaje] = useState({ texto: '', tipo: '' });
   
   const [vistaActiva, setVistaActiva] = useState('menu');
+  const [editandoDatosPersonales, setEditandoDatosPersonales] = useState(false);
+  const [guardandoDatosPersonales, setGuardandoDatosPersonales] = useState(false);
+  const [formDatosPersonales, setFormDatosPersonales] = useState({
+    nombre_apellido: '',
+    dni: '',
+    fecha_nacimiento: '',
+    tel_padres: '',
+    tel_alternativo: '',
+    domicilio: '',
+    escuela: '',
+    obra_social: '',
+    diagnostico: '',
+    estado: 'ACTIVO'
+  });
   const [sesionesFijas, setSesionesFijas] = useState([]);
   const [usuariosList, setUsuariosList] = useState([]);
   const [cargandoAgenda, setCargandoAgenda] = useState(false);
@@ -2966,8 +3032,197 @@ const confirmarRegistroPago = async () => {
                 <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>Detalle de lo liquidado a prestadores por este paciente.</p>
               </div>
 
+              <div 
+                onClick={() => {
+                  setEditandoDatosPersonales(false);
+                  setVistaActiva('datos_personales');
+                }}
+                style={{ border: '2px solid #cbd5e1', borderRadius: '10px', padding: '20px', textAlign: 'center', cursor: 'pointer', background: '#fff', transition: 'all 0.2s', boxShadow: '0 2px 4px rgba(0,0,0,0.02)' }}
+                onMouseOver={(e) => e.currentTarget.style.transform = 'scale(1.02)'}
+                onMouseOut={(e) => e.currentTarget.style.transform = 'scale(1)'}
+              >
+                <div style={{ fontSize: '24px', marginBottom: '8px' }}>👤</div>
+                <h4 style={{ margin: '0 0 6px 0', color: '#0f766e', fontSize: '15px' }}>Datos Personales</h4>
+                <p style={{ margin: 0, fontSize: '12px', color: '#64748b' }}>Todos los datos del paciente: edad, contacto, escuela, obra social y diagnóstico.</p>
+              </div>
+
             </div>
           )}
+
+          {vistaActiva === 'datos_personales' && pacienteSeleccionado && (() => {
+            const edadCalculada = calcularEdadPaciente(pacienteSeleccionado.fecha_nacimiento) || pacienteSeleccionado.edad || 'S/D';
+            const iniciarEdicionDatos = () => {
+              setFormDatosPersonales({
+                nombre_apellido: pacienteSeleccionado.nombre_apellido || '',
+                dni: pacienteSeleccionado.dni || '',
+                fecha_nacimiento: pacienteSeleccionado.fecha_nacimiento || '',
+                tel_padres: pacienteSeleccionado.tel_padres || '',
+                tel_alternativo: pacienteSeleccionado.tel_alternativo || '',
+                domicilio: pacienteSeleccionado.domicilio || '',
+                escuela: pacienteSeleccionado.escuela || '',
+                obra_social: pacienteSeleccionado.obra_social || '',
+                diagnostico: pacienteSeleccionado.diagnostico || '',
+                estado: pacienteSeleccionado.estado || 'ACTIVO'
+              });
+              setEditandoDatosPersonales(true);
+            };
+
+            const guardarDatosPersonales = async () => {
+              if (!formDatosPersonales.nombre_apellido.trim()) {
+                alert('El nombre y apellido es obligatorio.');
+                return;
+              }
+              setGuardandoDatosPersonales(true);
+              try {
+                const nuevaEdad = calcularEdadPaciente(formDatosPersonales.fecha_nacimiento);
+                const payload = {
+                  nombre_apellido: formDatosPersonales.nombre_apellido.trim(),
+                  dni: formDatosPersonales.dni.trim(),
+                  fecha_nacimiento: formDatosPersonales.fecha_nacimiento.trim(),
+                  edad: nuevaEdad || pacienteSeleccionado.edad || '',
+                  tel_padres: formDatosPersonales.tel_padres.trim(),
+                  tel_alternativo: formDatosPersonales.tel_alternativo.trim(),
+                  domicilio: formDatosPersonales.domicilio.trim(),
+                  escuela: formDatosPersonales.escuela.trim(),
+                  obra_social: formDatosPersonales.obra_social.trim(),
+                  diagnostico: formDatosPersonales.diagnostico.trim(),
+                  estado: formDatosPersonales.estado || 'ACTIVO'
+                };
+                const { error } = await supabase
+                  .from('pacientes_motor')
+                  .update(payload)
+                  .eq('id_paciente', pacienteSeleccionado.id_paciente);
+                if (error) throw error;
+
+                const actualizado = { ...pacienteSeleccionado, ...payload };
+                setPacienteSeleccionado(actualizado);
+                setListaPacientes(prev => prev.map(p => String(p.id_paciente) === String(pacienteSeleccionado.id_paciente) ? actualizado : p));
+                setEditandoDatosPersonales(false);
+                setMensaje({ texto: 'Datos personales actualizados correctamente.', tipo: 'exito' });
+                setTimeout(() => setMensaje({ texto: '', tipo: '' }), 3000);
+              } catch (err) {
+                console.error('Error al actualizar datos personales:', err);
+                alert('Error al guardar: ' + err.message);
+              } finally {
+                setGuardandoDatosPersonales(false);
+              }
+            };
+
+            const camposVista = [
+              { label: 'Nombre y Apellido', value: pacienteSeleccionado.nombre_apellido || 'S/D' },
+              { label: 'DNI', value: pacienteSeleccionado.dni || 'S/D' },
+              { label: 'Edad', value: edadCalculada !== 'S/D' ? `${edadCalculada} años` : 'S/D' },
+              { label: 'Fecha de Nacimiento', value: pacienteSeleccionado.fecha_nacimiento || 'S/D' },
+              { label: 'Teléfono Padres / Principal', value: pacienteSeleccionado.tel_padres || 'S/D' },
+              { label: 'Teléfono Alternativo', value: pacienteSeleccionado.tel_alternativo || 'S/D' },
+              { label: 'Domicilio', value: pacienteSeleccionado.domicilio || 'S/D' },
+              { label: 'Escuela', value: pacienteSeleccionado.escuela || 'S/D' },
+              { label: 'Obra Social', value: pacienteSeleccionado.obra_social || 'S/D' },
+              { label: 'Diagnóstico', value: pacienteSeleccionado.diagnostico || 'S/D' },
+              { label: 'Estado', value: pacienteSeleccionado.estado || 'ACTIVO' },
+              { label: 'ID Paciente', value: pacienteSeleccionado.id_paciente }
+            ];
+
+            return (
+              <div>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: '15px', borderBottom: '2px solid #e2e8f0', paddingBottom: '8px', flexWrap: 'wrap', gap: '10px' }}>
+                  <h4 style={{ color: '#0f766e', margin: 0 }}>👤 Datos Personales del Paciente</h4>
+                  <div style={{ display: 'flex', gap: '10px' }}>
+                    {!editandoDatosPersonales && (
+                      <button
+                        onClick={iniciarEdicionDatos}
+                        style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold' }}
+                      >
+                        ✏️ Editar Datos
+                      </button>
+                    )}
+                    <button
+                      onClick={() => { setEditandoDatosPersonales(false); setVistaActiva('menu'); }}
+                      style={{ background: '#e2e8f0', border: 'none', padding: '6px 12px', borderRadius: '6px', cursor: 'pointer', fontSize: '13px', fontWeight: '600', color: '#334155' }}
+                    >
+                      ← Volver al Menú de la Ficha
+                    </button>
+                  </div>
+                </div>
+
+                {!editandoDatosPersonales ? (
+                  <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: '12px' }}>
+                    {camposVista.map((c, idx) => (
+                      <div key={idx} style={{ background: '#f8fafc', border: '1px solid #e2e8f0', borderRadius: '8px', padding: '12px 14px' }}>
+                        <div style={{ fontSize: '11px', fontWeight: '700', color: '#64748b', textTransform: 'uppercase', marginBottom: '4px' }}>{c.label}</div>
+                        <div style={{ fontSize: '14px', fontWeight: '600', color: '#1e293b', wordBreak: 'break-word' }}>{c.value}</div>
+                      </div>
+                    ))}
+                  </div>
+                ) : (
+                  <div style={{ background: '#f8fafc', border: '1px solid #cbd5e1', borderRadius: '10px', padding: '18px' }}>
+                    <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(240px, 1fr))', gap: '12px' }}>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Nombre y Apellido</label>
+                        <input value={formDatosPersonales.nombre_apellido} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, nombre_apellido: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>DNI</label>
+                        <input value={formDatosPersonales.dni} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, dni: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Fecha de Nacimiento (DD/MM/AAAA)</label>
+                        <input value={formDatosPersonales.fecha_nacimiento} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, fecha_nacimiento: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Teléfono Padres / Principal</label>
+                        <input value={formDatosPersonales.tel_padres} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, tel_padres: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Teléfono Alternativo</label>
+                        <input value={formDatosPersonales.tel_alternativo} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, tel_alternativo: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Domicilio</label>
+                        <input value={formDatosPersonales.domicilio} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, domicilio: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Escuela</label>
+                        <input value={formDatosPersonales.escuela} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, escuela: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Obra Social</label>
+                        <input value={formDatosPersonales.obra_social} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, obra_social: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Diagnóstico</label>
+                        <input value={formDatosPersonales.diagnostico} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, diagnostico: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box' }} />
+                      </div>
+                      <div>
+                        <label style={{ display: 'block', fontSize: '12px', fontWeight: '600', color: '#475569', marginBottom: '4px' }}>Estado</label>
+                        <select value={formDatosPersonales.estado} onChange={e => setFormDatosPersonales({ ...formDatosPersonales, estado: e.target.value })} style={{ width: '100%', padding: '8px', borderRadius: '6px', border: '1px solid #cbd5e1', boxSizing: 'border-box', background: '#fff' }}>
+                          <option value="ACTIVO">ACTIVO</option>
+                          <option value="INACTIVO">INACTIVO</option>
+                          <option value="PROVISORIO">PROVISORIO</option>
+                        </select>
+                      </div>
+                    </div>
+                    <div style={{ display: 'flex', gap: '10px', marginTop: '16px' }}>
+                      <button
+                        onClick={guardarDatosPersonales}
+                        disabled={guardandoDatosPersonales}
+                        style={{ background: '#0f766e', color: '#fff', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: 'bold', fontSize: '13px' }}
+                      >
+                        {guardandoDatosPersonales ? 'Guardando...' : '💾 Guardar Cambios'}
+                      </button>
+                      <button
+                        onClick={() => setEditandoDatosPersonales(false)}
+                        disabled={guardandoDatosPersonales}
+                        style={{ background: '#e2e8f0', color: '#334155', border: 'none', padding: '8px 16px', borderRadius: '6px', cursor: 'pointer', fontWeight: '600', fontSize: '13px' }}
+                      >
+                        Cancelar
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+            );
+          })()}
 
           {vistaActiva === 'acuerdos' && (
             <div>
