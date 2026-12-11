@@ -68,7 +68,7 @@ export function esAuxiliarIncluidoFacturacion(aux) {
   const tipo = String(aux.tipo_liq || '').toUpperCase().trim();
 
   if (n.includes('LUCIA') && n.includes('SORANE')) {
-    return n.includes('HORA') || tipo === 'HORA';
+    return true;
   }
   if (n.includes('OLIVERA') && n.includes('MARINA')) {
     return true;
