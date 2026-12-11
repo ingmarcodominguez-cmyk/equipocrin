@@ -16,25 +16,40 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
   const [copiadoId, setCopiadoId] = useState(null);
 
   useEffect(() => {
+    async function fetchAllRows(buildQuery) {
+      const pageSize = 1000;
+      let allData = [];
+      let from = 0;
+      while (true) {
+        const { data, error } = await buildQuery().range(from, from + pageSize - 1);
+        if (error) throw error;
+        if (!data || data.length === 0) break;
+        allData = allData.concat(data);
+        if (data.length < pageSize) break;
+        from += pageSize;
+      }
+      return allData;
+    }
+
     async function cargarDatos() {
       setCargando(true);
       try {
-        // 1. Consultar acuerdos mensuales activos
-        const { data: acuerdosMensualesData, error: errAcM } = await supabase
-          .from('acuerdos_motor')
-          .select('*')
-          .eq('estado', 'ACTIVO')
-          .eq('tipo_acuerdo', 'MENSUAL');
+        // 1. Consultar acuerdos mensuales activos (paginado > 1000)
+        const acuerdosMensualesData = await fetchAllRows(() =>
+          supabase
+            .from('acuerdos_motor')
+            .select('*')
+            .eq('estado', 'ACTIVO')
+            .eq('tipo_acuerdo', 'MENSUAL')
+        );
 
-        if (errAcM) throw errAcM;
-
-        // 2. Consultar movimientos FACTURA_OS para identificar acuerdos facturados a Obras Sociales
-        const { data: movsOSData, error: errMovs } = await supabase
-          .from('movimientoscuenta_motor')
-          .select('id_acuerdo, tipo_movimiento, subtipo, concepto, debe, fecha_movimiento')
-          .eq('tipo_movimiento', 'FACTURA_OS');
-
-        if (errMovs) throw errMovs;
+        // 2. Consultar movimientos FACTURA_OS para identificar acuerdos facturados a Obras Sociales (paginado > 1000)
+        const movsOSData = await fetchAllRows(() =>
+          supabase
+            .from('movimientoscuenta_motor')
+            .select('id_acuerdo, tipo_movimiento, subtipo, concepto, debe, fecha_movimiento')
+            .eq('tipo_movimiento', 'FACTURA_OS')
+        );
 
         const acIdsFacturaOS = new Set((movsOSData || []).map(m => m.id_acuerdo).filter(Boolean));
         const subtiposPorAcuerdo = {};
@@ -42,14 +57,14 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
           if (m.id_acuerdo && m.subtipo) subtiposPorAcuerdo[m.id_acuerdo] = m.subtipo;
         });
 
-        // 3. Consultar acuerdos únicos activos (Obras Sociales)
-        const { data: acuerdosUnicosData, error: errAcU } = await supabase
-          .from('acuerdos_motor')
-          .select('*')
-          .eq('estado', 'ACTIVO')
-          .eq('tipo_acuerdo', 'UNICO');
-
-        if (errAcU) throw errAcU;
+        // 3. Consultar acuerdos únicos activos (paginado > 1000)
+        const acuerdosUnicosData = await fetchAllRows(() =>
+          supabase
+            .from('acuerdos_motor')
+            .select('*')
+            .eq('estado', 'ACTIVO')
+            .eq('tipo_acuerdo', 'UNICO')
+        );
 
         const esAcuerdoOS = (ac) => {
           if (acIdsFacturaOS.has(ac.id_acuerdo)) return true;
@@ -60,12 +75,12 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
         const acuerdosOSFiltrados = (acuerdosUnicosData || []).filter(esAcuerdoOS);
         const acuerdosUnicosParticulares = (acuerdosUnicosData || []).filter(ac => !esAcuerdoOS(ac));
 
-        // 4. Consultar pacientes
-        const { data: pacientesData, error: errPac } = await supabase
-          .from('pacientes_motor')
-          .select('id_paciente, nombre_apellido, obra_social, dni');
-
-        if (errPac) throw errPac;
+        // 4. Consultar pacientes (paginado > 1000)
+        const pacientesData = await fetchAllRows(() =>
+          supabase
+            .from('pacientes_motor')
+            .select('id_paciente, nombre_apellido, obra_social, dni')
+        );
 
         const mapeoPacientes = {};
         (pacientesData || []).forEach(p => {
@@ -84,13 +99,18 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
           mapeoPrestaciones[String(pr.id_prestacion)] = pr.nombre_prestacion;
         });
 
-        // 6. Consultar documentos de pacientes
-        const { data: docsData, error: errDocs } = await supabase
-          .from('documentos_pacientes')
-          .select('*')
-          .order('fecha_subida', { ascending: false });
-
-        if (errDocs) console.warn("Error al cargar documentos_pacientes:", errDocs);
+        // 6. Consultar documentos de pacientes (paginado > 1000)
+        let docsData = [];
+        try {
+          docsData = await fetchAllRows(() =>
+            supabase
+              .from('documentos_pacientes')
+              .select('*')
+              .order('fecha_subida', { ascending: false })
+          );
+        } catch (errDocs) {
+          console.warn("Error al cargar documentos_pacientes:", errDocs);
+        }
 
         const mapeoDocumentos = {};
         (docsData || []).forEach(d => {
