@@ -7,7 +7,8 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
   const [acuerdos, setAcuerdos] = useState([]);
   const [cargando, setCargando] = useState(true);
   const [filtroNombre, setFiltroNombre] = useState('');
-  const [filtroTipo, setFiltroTipo] = useState('TODOS'); // 'TODOS' | 'MENSUAL' | 'OBRA_SOCIAL'
+  const [filtroTipo, setFiltroTipo] = useState('TODOS'); // 'TODOS' | 'MENSUAL' | 'UNICO' | 'OBRA_SOCIAL'
+  const [ordenPor, setOrdenPor] = useState('fecha_desc'); // 'fecha_desc' | 'fecha_asc' | 'paciente_asc' | 'paciente_desc' | 'prestacion_asc' | 'prestacion_desc'
 
   // Estados para el Modal de Documentos
   const [pacienteDocsModal, setPacienteDocsModal] = useState(null);
@@ -206,9 +207,9 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
     return `https://gqhfrzvtccxrixdtazzs.supabase.co/storage/v1/object/public/documentos_pacientes/${encodeURI(urlStorage)}`;
   };
 
-  // Filtrar lista por tipo y texto de búsqueda
+  // Filtrar y ordenar lista por tipo, texto de búsqueda y criterio de orden
   const acuerdosFiltrados = useMemo(() => {
-    return acuerdos.filter(ac => {
+    const filtrados = acuerdos.filter(ac => {
       // Filtro de pestaña / tipo
       if (filtroTipo === 'MENSUAL' && ac.tipo_origen !== 'MENSUAL') return false;
       if (filtroTipo === 'UNICO' && ac.tipo_origen !== 'UNICO') return false;
@@ -222,7 +223,27 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
         ac.obra_social.toLowerCase().includes(texto)
       );
     });
-  }, [acuerdos, filtroTipo, filtroNombre]);
+
+    return [...filtrados].sort((a, b) => {
+      if (ordenPor === 'fecha_desc' || ordenPor === 'fecha_asc') {
+        const fa = a.fecha_acuerdo || '';
+        const fb = b.fecha_acuerdo || '';
+        const cmp = ordenPor === 'fecha_desc' ? fb.localeCompare(fa) : fa.localeCompare(fb);
+        if (cmp !== 0) return cmp;
+        return (a.nombre_paciente || '').localeCompare(b.nombre_paciente || '');
+      }
+      if (ordenPor === 'paciente_asc' || ordenPor === 'paciente_desc') {
+        const cmp = (a.nombre_paciente || '').localeCompare(b.nombre_paciente || '');
+        return ordenPor === 'paciente_asc' ? cmp : -cmp;
+      }
+      if (ordenPor === 'prestacion_asc' || ordenPor === 'prestacion_desc') {
+        const cmp = (a.nombre_prestacion || '').localeCompare(b.nombre_prestacion || '');
+        if (cmp !== 0) return ordenPor === 'prestacion_asc' ? cmp : -cmp;
+        return (a.nombre_paciente || '').localeCompare(b.nombre_paciente || '');
+      }
+      return 0;
+    });
+  }, [acuerdos, filtroTipo, filtroNombre, ordenPor]);
 
   // Contadores para pestañas
   const totalMensuales = useMemo(() => acuerdos.filter(a => a.tipo_origen === 'MENSUAL').length, [acuerdos]);
@@ -419,6 +440,19 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
             style={{ width: '100%', padding: '10px 14px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', background: '#f8fafc', boxSizing: 'border-box' }}
           />
         </div>
+        <select
+          value={ordenPor}
+          onChange={(e) => setOrdenPor(e.target.value)}
+          style={{ padding: '10px 12px', borderRadius: '8px', border: '1px solid #cbd5e1', fontSize: '13px', fontWeight: '600', color: '#334155', background: '#f8fafc', cursor: 'pointer', outline: 'none' }}
+          title="Ordenar acuerdos"
+        >
+          <option value="fecha_desc">📅 Fecha Acuerdo (Mayor a Menor)</option>
+          <option value="fecha_asc">📅 Fecha Acuerdo (Menor a Mayor)</option>
+          <option value="paciente_asc">👤 Paciente (A - Z)</option>
+          <option value="paciente_desc">👤 Paciente (Z - A)</option>
+          <option value="prestacion_asc">🩺 Prestación (A - Z)</option>
+          <option value="prestacion_desc">🩺 Prestación (Z - A)</option>
+        </select>
         <button
           onClick={exportarExcel}
           style={{ background: '#10b981', color: '#fff', border: 'none', padding: '10px 18px', borderRadius: '8px', cursor: 'pointer', fontSize: '13px', fontWeight: 'bold', display: 'flex', alignItems: 'center', gap: '8px', transition: 'background 0.2s', boxShadow: '0 2px 4px rgba(16, 185, 129, 0.2)', whiteSpace: 'nowrap' }}
