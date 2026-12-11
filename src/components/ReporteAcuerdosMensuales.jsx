@@ -50,11 +50,14 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
 
         if (errAcU) throw errAcU;
 
-        const acuerdosOSFiltrados = (acuerdosUnicosData || []).filter(ac => {
+        const esAcuerdoOS = (ac) => {
           if (acIdsFacturaOS.has(ac.id_acuerdo)) return true;
           const obs = (ac.observaciones || '').toUpperCase();
           return obs.includes('OBRA SOCIAL') || obs.includes('FACTURADO O.S') || obs.includes('FACTURADO Y COBRADO O.S');
-        });
+        };
+
+        const acuerdosOSFiltrados = (acuerdosUnicosData || []).filter(esAcuerdoOS);
+        const acuerdosUnicosParticulares = (acuerdosUnicosData || []).filter(ac => !esAcuerdoOS(ac));
 
         // 4. Consultar pacientes
         const { data: pacientesData, error: errPac } = await supabase
@@ -147,7 +150,20 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
           });
         }
 
-        const listadoCompleto = [...listadoMensuales, ...listadoOSNoRepetidos];
+        const listadoUnicos = acuerdosUnicosParticulares.map(ac => {
+          const pacObj = mapeoPacientes[String(ac.id_paciente)];
+          return {
+            ...ac,
+            nombre_paciente: pacObj ? pacObj.nombre_apellido : `Paciente ID: ${ac.id_paciente}`,
+            obra_social: pacObj ? pacObj.obra_social || 'S/D' : 'S/D',
+            dni: pacObj?.dni || '',
+            nombre_prestacion: mapeoPrestaciones[String(ac.id_prestacion)] || `Prestación ID: ${ac.id_prestacion}`,
+            tipo_origen: 'UNICO',
+            documentos: mapeoDocumentos[String(ac.id_paciente)] || []
+          };
+        });
+
+        const listadoCompleto = [...listadoMensuales, ...listadoUnicos, ...listadoOSNoRepetidos];
         // Ordenar alfabéticamente por nombre del paciente
         listadoCompleto.sort((a, b) => a.nombre_paciente.localeCompare(b.nombre_paciente));
 
@@ -195,6 +211,7 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
     return acuerdos.filter(ac => {
       // Filtro de pestaña / tipo
       if (filtroTipo === 'MENSUAL' && ac.tipo_origen !== 'MENSUAL') return false;
+      if (filtroTipo === 'UNICO' && ac.tipo_origen !== 'UNICO') return false;
       if (filtroTipo === 'OBRA_SOCIAL' && ac.tipo_origen !== 'OBRA_SOCIAL') return false;
 
       // Filtro de texto
@@ -209,6 +226,7 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
 
   // Contadores para pestañas
   const totalMensuales = useMemo(() => acuerdos.filter(a => a.tipo_origen === 'MENSUAL').length, [acuerdos]);
+  const totalUnicos = useMemo(() => acuerdos.filter(a => a.tipo_origen === 'UNICO').length, [acuerdos]);
   const totalOS = useMemo(() => acuerdos.filter(a => a.tipo_origen === 'OBRA_SOCIAL').length, [acuerdos]);
 
   // Cálculos de KPIs
@@ -294,7 +312,7 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
             {cantidadAcuerdos}
           </h3>
           <p style={{ margin: '3px 0 0 0', fontSize: '11.5px', color: '#166534' }}>
-            {filtroTipo === 'TODOS' ? `${totalMensuales} Particulares + ${totalOS} Obras Sociales` : 'Contratos vigentes en vista'}
+            {filtroTipo === 'TODOS' ? `${totalMensuales} Mensuales + ${totalUnicos} Únicos + ${totalOS} Obras Sociales` : 'Contratos vigentes en vista'}
           </p>
         </div>
 
@@ -353,6 +371,23 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
           }}
         >
           Particulares Mensuales ({totalMensuales})
+        </button>
+        <button
+          onClick={() => setFiltroTipo('UNICO')}
+          style={{
+            padding: '7px 14px',
+            borderRadius: '8px',
+            border: '1px solid',
+            borderColor: filtroTipo === 'UNICO' ? '#7e22ce' : '#cbd5e1',
+            background: filtroTipo === 'UNICO' ? '#7e22ce' : '#f8fafc',
+            color: filtroTipo === 'UNICO' ? '#fff' : '#475569',
+            fontWeight: 'bold',
+            fontSize: '12.5px',
+            cursor: 'pointer',
+            transition: 'all 0.15s'
+          }}
+        >
+          Acuerdos Únicos ({totalUnicos})
         </button>
         <button
           onClick={() => setFiltroTipo('OBRA_SOCIAL')}
@@ -511,12 +546,12 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
                         borderRadius: '4px',
                         fontSize: '9.5px',
                         fontWeight: 'bold',
-                        background: ac.tipo_origen === 'OBRA_SOCIAL' ? '#fef3c7' : '#e0f2fe',
-                        color: ac.tipo_origen === 'OBRA_SOCIAL' ? '#b45309' : '#0369a1',
-                        border: `1px solid ${ac.tipo_origen === 'OBRA_SOCIAL' ? '#fde68a' : '#bae6fd'}`,
+                        background: ac.tipo_origen === 'OBRA_SOCIAL' ? '#fef3c7' : ac.tipo_origen === 'UNICO' ? '#f3e8ff' : '#e0f2fe',
+                        color: ac.tipo_origen === 'OBRA_SOCIAL' ? '#b45309' : ac.tipo_origen === 'UNICO' ? '#7e22ce' : '#0369a1',
+                        border: `1px solid ${ac.tipo_origen === 'OBRA_SOCIAL' ? '#fde68a' : ac.tipo_origen === 'UNICO' ? '#d8b4fe' : '#bae6fd'}`,
                         whiteSpace: 'nowrap'
                       }}>
-                        {ac.tipo_origen === 'OBRA_SOCIAL' ? 'O. SOCIAL' : 'MENSUAL'}
+                        {ac.tipo_origen === 'OBRA_SOCIAL' ? 'O. SOCIAL' : ac.tipo_origen === 'UNICO' ? 'ÚNICO' : 'MENSUAL'}
                       </span>
                     </td>
 
