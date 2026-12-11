@@ -72,7 +72,12 @@ export default function ReporteAcuerdosMensuales({ onVolver }) {
           return obs.includes('OBRA SOCIAL') || obs.includes('FACTURADO O.S') || obs.includes('FACTURADO Y COBRADO O.S');
         };
 
-        const acuerdosOSFiltrados = (acuerdosUnicosData || []).filter(esAcuerdoOS);
+        const acuerdosOSFiltrados = (acuerdosUnicosData || [])
+          .filter(esAcuerdoOS)
+          .sort((a, b) => {
+            const cmp = (b.fecha_acuerdo || '').localeCompare(a.fecha_acuerdo || '');
+            return cmp !== 0 ? cmp : (b.id_acuerdo || 0) - (a.id_acuerdo || 0);
+          });
         const acuerdosUnicosParticulares = (acuerdosUnicosData || []).filter(ac => !esAcuerdoOS(ac));
 
         // 4. Consultar pacientes (paginado > 1000)
