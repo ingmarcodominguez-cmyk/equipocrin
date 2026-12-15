@@ -188,6 +188,8 @@ function AgendaMensualPro({ userData }) {
     
     const marinaIds = getMarinaIds();
     const existeConflicto = turnos.some(t => {
+      const est = (t.estado || '').toLowerCase().trim();
+      if (est === 'cancelado' || est === 'ausente') return false;
       const esElMismoTurno = turnoEditando ? String(t.id) === String(turnoEditando.id) : false;
       if (esElMismoTurno) return false;
       const tFecha = new Date(t.fecha_inicio).toISOString().split('T')[0];
@@ -369,6 +371,8 @@ function AgendaMensualPro({ userData }) {
         if (formMasivo.profesional_id) {
           const profId = String(formMasivo.profesional_id).trim();
           const conflicto = (turnos || []).find(t => {
+            const est = (t.estado || '').toLowerCase().trim();
+            if (est === 'cancelado' || est === 'ausente') return false;
             const tFecha = new Date(t.fecha_inicio).toISOString().split('T')[0];
             const tHora = t.observaciones?.split(']')[0]?.replace('[', '').trim();
             const tProfId = String(t.profesional_id || '').trim();
