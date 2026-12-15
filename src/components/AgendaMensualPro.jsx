@@ -171,10 +171,28 @@ function AgendaMensualPro({ userData }) {
   }, [mesActual]);
 
   async function cargarDatos() {
-    const { data: t } = await supabase.from('turnos').select('*');
+    let allTurnos = [];
+    let from = 0;
+    const pageSize = 1000;
+    while (true) {
+      const { data: chunk, error } = await supabase
+        .from('turnos')
+        .select('*')
+        .order('id', { ascending: true })
+        .range(from, from + pageSize - 1);
+      if (error) {
+        console.error('Error cargando turnos:', error);
+        break;
+      }
+      if (!chunk || chunk.length === 0) break;
+      allTurnos = allTurnos.concat(chunk);
+      if (chunk.length < pageSize) break;
+      from += pageSize;
+    }
+
     const { data: u } = await supabase.from('users').select('*').order('nombre', { ascending: true });
     const { data: p } = await supabase.from('pacientes_motor').select('nombre_apellido').order('nombre_apellido', { ascending: true });
-    if (t) setTurnos(t);
+    setTurnos(allTurnos);
     if (u) setUsers(u);
     if (p) setPacientesBD(p.map(x => x.nombre_apellido).filter(Boolean));
   }
@@ -229,9 +247,17 @@ function AgendaMensualPro({ userData }) {
     };
 
     if (turnoEditando) {
-      await supabase.from('turnos').update(payload).eq('id', turnoEditando.id);
+      const { error } = await supabase.from('turnos').update(payload).eq('id', turnoEditando.id);
+      if (error) {
+        alert('Error al actualizar el turno: ' + error.message);
+        return;
+      }
     } else {
-      await supabase.from('turnos').insert([payload]);
+      const { error } = await supabase.from('turnos').insert([payload]);
+      if (error) {
+        alert('Error al guardar el turno: ' + error.message);
+        return;
+      }
     }
     await cargarDatos();
     setDiaSeleccionado(null); 
